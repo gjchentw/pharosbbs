@@ -1,0 +1,55 @@
+# 檢查 commit、PR 與 repo 內容是否帶有 AI agent 的署名或宣傳樣式。
+# 規則見 AGENTS.md「不標註 AI 協作」。樣式維護在 scripts/check-attribution.sh。
+name: attribution
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # 事件內容一律經由 env 傳入，不直接內插到指令裡。
+      - name: Commit message
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            scripts/check-attribution.sh commits "$PR_BASE..$PR_HEAD"
+          elif git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then
+            scripts/check-attribution.sh commits "$PUSH_BEFORE..$PUSH_AFTER"
+          else
+            # 沒有可比較的起點（例如 force push 之後），只檢查最新的 commit。
+            scripts/check-attribution.sh commits -1 "$PUSH_AFTER"
+          fi
+
+      - name: PR 標題、內文與 branch 名稱
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          status=0
+          printf '%s\n\n%s\n' "$PR_TITLE" "$PR_BODY" | scripts/check-attribution.sh text || status=1
+          scripts/check-attribution.sh branch "$PR_BRANCH" || status=1
+          exit "$status"
+
+      - name: 工具專屬指示檔
+        if: ${{ !cancelled() }}
+        run: scripts/check-attribution.sh files

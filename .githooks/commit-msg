@@ -1,0 +1,16 @@
+#!/bin/sh
+# 在 commit 建立前檢查訊息與 branch 名稱。規則見 AGENTS.md「不標註 AI 協作」。
+# 啟用方式：git config core.hooksPath .githooks
+
+set -u
+
+root=$(git rev-parse --show-toplevel) || exit 1
+check="$root/scripts/check-attribution.sh"
+
+"$check" msg "$1" || exit 1
+
+# rebase 等操作進行中沒有目前 branch，此時略過名稱檢查。
+branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) || branch=
+if [ -n "$branch" ]; then
+	"$check" branch "$branch" || exit 1
+fi
